@@ -1,19 +1,24 @@
 @if ($paginator->hasPages())
-    <nav aria-label="Pagination" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 24px; font-size: 0.85rem; color: var(--text-muted);">
-        <div>Showing {{ $paginator->firstItem() }}–{{ $paginator->lastItem() }} of {{ $paginator->total() }}</div>
-        <div style="display: flex; align-items: center; gap: 8px;">
+    <nav aria-label="Pagination" class="flex justify-between items-center flex-wrap gap-4 mt-6">
+        <div class="muted small">
+            Showing <strong>{{ $paginator->firstItem() }}</strong>–<strong>{{ $paginator->lastItem() }}</strong> of
+            <strong>{{ $paginator->total() }}</strong>
+        </div>
+        <div class="flex items-center gap-2">
             @if ($paginator->onFirstPage())
-                <span aria-disabled="true" style="padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; opacity: 0.55;">Previous</span>
+                <span class="btn btn--ghost btn--sm" aria-disabled="true" style="opacity:.5">Previous</span>
             @else
-                <a href="{{ $paginator->previousPageUrl() }}" rel="prev" style="padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-muted); text-decoration: none;">Previous</a>
+                <a href="{{ $paginator->previousPageUrl() }}" rel="prev" class="btn btn--ghost btn--sm">Previous</a>
             @endif
 
-            <span style="padding: 8px 4px; font-weight: 600; color: var(--text-dark);">Page {{ $paginator->currentPage() }} of {{ $paginator->lastPage() }}</span>
+            <span class="small strong nowrap" style="padding:0 var(--s-2)">
+                Page {{ $paginator->currentPage() }} of {{ $paginator->lastPage() }}
+            </span>
 
             @if ($paginator->hasMorePages())
-                <a href="{{ $paginator->nextPageUrl() }}" rel="next" style="padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-muted); text-decoration: none;">Next</a>
+                <a href="{{ $paginator->nextPageUrl() }}" rel="next" class="btn btn--ghost btn--sm">Next</a>
             @else
-                <span aria-disabled="true" style="padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; opacity: 0.55;">Next</span>
+                <span class="btn btn--ghost btn--sm" aria-disabled="true" style="opacity:.5">Next</span>
             @endif
         </div>
     </nav>

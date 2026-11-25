@@ -14,12 +14,6 @@ return new class extends Migration
             $table->text('description')->nullable();
             $table->timestamps();
         });
-
-        DB::table('roles')->insert([
-            ['name' => 'app_admin', 'description' => 'Full DML access on all tables'],
-            ['name' => 'app_user', 'description' => 'Standard user - book and view facilities'],
-            ['name' => 'report_viewer', 'description' => 'Read-only access for reporting'],
-        ]);
     }
 
     public function down(): void

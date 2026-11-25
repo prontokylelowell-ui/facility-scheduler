@@ -1,6 +1,6 @@
 -- =============================================================================
 -- DBA Midterm Project - EXPLAIN ANALYZE Demonstration Script
--- Resort Booking - Indexes: Before vs. After
+-- Word of Life Camp - Indexes: Before vs. After
 -- =============================================================================
 -- Connect as superuser / app_admin before running.
 

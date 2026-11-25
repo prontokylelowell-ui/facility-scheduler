@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Web\BookingPageController;
 use App\Http\Controllers\Web\FacilityPageController;
+use App\Http\Controllers\Web\HomeController;
 use App\Http\Controllers\Web\LoginController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,9 +12,9 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-Route::get('/', function () {
-    return redirect()->route('facilities.index');
-});
+// Public marketing homepage. Only the facility catalogue is read here (no RLS);
+// every booking action links into the authenticated area below.
+Route::get('/', [HomeController::class, 'index'])->name('home');
 
 /*
 | Guest-only: authentication (login / register)
@@ -35,6 +36,7 @@ Route::middleware(['auth', 'set.rls'])->group(function () {
 
     // ---- Facilities: READ for every role ----
     Route::get('/facilities', [FacilityPageController::class, 'index'])->name('facilities.index');
+    Route::get('/facilities/{facility}', [FacilityPageController::class, 'show'])->name('facilities.show');
 
     // ---- Facilities: WRITE only for app_admin ----
     Route::middleware('role:app_admin')->group(function () {

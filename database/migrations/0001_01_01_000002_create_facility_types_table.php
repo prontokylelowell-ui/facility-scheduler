@@ -14,15 +14,6 @@ return new class extends Migration
             $table->text('description')->nullable();
             $table->timestamps();
         });
-
-        DB::table('facility_types')->insert([
-            ['name' => 'Swimming Pool', 'description' => 'Pools for swimming and water activities'],
-            ['name' => 'Function Hall', 'description' => 'Indoor halls for events and gatherings'],
-            ['name' => 'Cottage', 'description' => 'Overnight cottages and cabanas'],
-            ['name' => 'Sports Court', 'description' => 'Tennis, basketball and other courts'],
-            ['name' => 'Conference Room', 'description' => 'Rooms for meetings and seminars'],
-            ['name' => 'Pavilion', 'description' => 'Open-air pavilions for outdoor events'],
-        ]);
     }
 
     public function down(): void

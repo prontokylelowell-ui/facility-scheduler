@@ -1,5 +1,5 @@
 -- =============================================================================
--- RESORT BOOKING — STANDALONE DB SETUP SCRIPT
+-- WORD OF LIFE CAMP — STANDALONE DB SETUP SCRIPT
 -- Use this if you want to demo the database WITHOUT running `php artisan migrate`.
 -- Run as postgres superuser in psql:   \i database/sql/00_master_setup.sql
 -- =============================================================================
@@ -115,6 +115,93 @@ CREATE TABLE booking_status_log (
 CREATE INDEX booking_status_log_booking_time_idx ON booking_status_log (booking_id, changed_at);
 CREATE INDEX booking_status_log_status_time_idx  ON booking_status_log (new_status, changed_at);
 
+-- ----------------------------------------------------------------------------
+-- 1b. Camp catalogue tables (guest-experience features)
+-- ----------------------------------------------------------------------------
+CREATE TABLE facilitators (
+    id             SERIAL PRIMARY KEY,
+    name           VARCHAR(150) NOT NULL,
+    specialization VARCHAR(100),
+    phone          VARCHAR(30),
+    email          VARCHAR(150),
+    is_active      BOOLEAN DEFAULT TRUE,
+    created_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE food_options (
+    id          SERIAL PRIMARY KEY,
+    name        VARCHAR(150) NOT NULL,
+    meal_type   VARCHAR(50),
+    description TEXT,
+    price       NUMERIC(10,2) DEFAULT 0,
+    is_active   BOOLEAN DEFAULT TRUE,
+    created_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE food_packages (
+    id             SERIAL PRIMARY KEY,
+    name           VARCHAR(150) NOT NULL,
+    description    TEXT,
+    inclusions     TEXT,
+    price_per_head NUMERIC(10,2) DEFAULT 0,
+    min_guests     INTEGER DEFAULT 1,
+    is_active      BOOLEAN DEFAULT TRUE,
+    created_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE activities (
+    id               SERIAL PRIMARY KEY,
+    name             VARCHAR(150) NOT NULL,
+    description      TEXT,
+    price            NUMERIC(10,2) DEFAULT 0,
+    duration_minutes INTEGER,
+    is_active        BOOLEAN DEFAULT TRUE,
+    created_at       TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE payment_methods (
+    id           SERIAL PRIMARY KEY,
+    name         VARCHAR(100) UNIQUE NOT NULL,
+    instructions TEXT,
+    is_active    BOOLEAN DEFAULT TRUE,
+    created_at   TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at   TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Which on-site meals each facility offers.
+CREATE TABLE facility_food_option (
+    id             SERIAL PRIMARY KEY,
+    facility_id    INTEGER NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+    food_option_id INTEGER NOT NULL REFERENCES food_options(id) ON DELETE CASCADE,
+    created_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (facility_id, food_option_id)
+);
+
+-- Activities a guest has attached to a booking.
+CREATE TABLE booking_activity (
+    id          SERIAL PRIMARY KEY,
+    booking_id  BIGINT  NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    created_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (booking_id, activity_id)
+);
+
+-- New columns on existing tables.
+ALTER TABLE facilities ADD COLUMN address VARCHAR(255);
+ALTER TABLE facilities ADD COLUMN map_url VARCHAR(500);
+
+ALTER TABLE bookings ADD COLUMN guest_count INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE bookings ADD COLUMN facilitator_id    INTEGER REFERENCES facilitators(id)    ON DELETE SET NULL;
+ALTER TABLE bookings ADD COLUMN food_package_id   INTEGER REFERENCES food_packages(id)   ON DELETE SET NULL;
+ALTER TABLE bookings ADD COLUMN payment_method_id INTEGER REFERENCES payment_methods(id) ON DELETE SET NULL;
+ALTER TABLE bookings ADD CONSTRAINT bookings_guest_count_check CHECK (guest_count > 0);
+
 -- =============================================================================
 -- 2. PL/pgSQL FUNCTION + TRIGGER
 -- =============================================================================
@@ -198,10 +285,15 @@ GRANT ALL ON ALL SEQUENCES IN SCHEMA public            TO app_admin;
 GRANT SELECT, USAGE ON ALL SEQUENCES IN SCHEMA public TO app_user;
 
 GRANT ALL       ON roles, users, facility_types, facilities, operating_hours,
-                  blackout_dates, bookings, booking_status_log               TO app_admin;
+                  blackout_dates, bookings, booking_status_log,
+                  facilitators, food_options, food_packages, activities,
+                  payment_methods, facility_food_option, booking_activity  TO app_admin;
 GRANT SELECT    ON facility_types, facilities, operating_hours, blackout_dates,
-                  roles, users                                               TO app_user;
+                  roles, users,
+                  facilitators, food_options, food_packages, activities,
+                  payment_methods, facility_food_option                    TO app_user;
 GRANT SELECT, INSERT, UPDATE ON bookings                                    TO app_user;
+GRANT SELECT, INSERT, DELETE ON booking_activity                            TO app_user;
 GRANT INSERT    ON users                                                    TO app_user;  -- registration
 GRANT SELECT    ON booking_status_log                                       TO app_user;
 GRANT SELECT    ON ALL TABLES IN SCHEMA public                              TO report_viewer;
@@ -211,6 +303,7 @@ GRANT SELECT    ON ALL TABLES IN SCHEMA public                              TO r
 -- by email *before* app.user_id is known (chicken-and-egg on login).
 ALTER TABLE bookings           ENABLE ROW LEVEL SECURITY;
 ALTER TABLE booking_status_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_activity   ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY own_bookings_select ON bookings FOR SELECT
   USING (current_user = 'app_admin' OR user_id = current_setting('app.user_id', true)::INTEGER);
@@ -231,6 +324,19 @@ CREATE POLICY own_status_log ON booking_status_log FOR SELECT
                AND b.user_id = current_setting('app.user_id', true)::INTEGER)
   );
 CREATE POLICY admin_all_tables_log ON booking_status_log TO app_admin USING (true);
+
+-- A guest may only attach/detach activities on their OWN bookings.
+CREATE POLICY own_booking_activity ON booking_activity
+  USING (
+    current_user = 'app_admin'
+    OR EXISTS (SELECT 1 FROM bookings b WHERE b.id = booking_activity.booking_id
+               AND b.user_id = current_setting('app.user_id', true)::INTEGER)
+  )
+  WITH CHECK (
+    current_user = 'app_admin'
+    OR EXISTS (SELECT 1 FROM bookings b WHERE b.id = booking_activity.booking_id
+               AND b.user_id = current_setting('app.user_id', true)::INTEGER)
+  );
 
 -- =============================================================================
 -- 4. REPORT VIEWS
@@ -266,8 +372,13 @@ INSERT INTO roles (name, description) VALUES
   ('app_user',        'Standard user'),
   ('report_viewer',   'Read-only reporting');
 
-INSERT INTO facility_types (name) VALUES
-  ('Swimming Pool'),('Function Hall'),('Cottage'),('Sports Court'),('Conference Room'),('Pavilion');
+INSERT INTO facility_types (name, description) VALUES
+  ('Swimming Pool', 'Pools for swimming and water activities'),
+  ('Function Hall', 'Auditorium, session halls, and dining halls for events'),
+  ('Cabin / Accommodation', 'Cabins and dormitories for overnight stays'),
+  ('Sports Facility', 'Basketball courts, soccer field, and open play areas'),
+  ('Camp Grounds', 'Tenting, grilling, and bonfire areas'),
+  ('Riverside', 'River-based adventure activities');
 
 -- Passwords are 'password123' (Laravel hash, using bcrypt cost 10)
 INSERT INTO users (first_name, last_name, email, password, role_id) VALUES
@@ -277,32 +388,101 @@ INSERT INTO users (first_name, last_name, email, password, role_id) VALUES
   ('Maria',   'Santos',   'maria.santos@gmail.com','$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 2),
   ('Ana',     'Reyes',    'ana.reyes@gmail.com',  '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 2);
 
-INSERT INTO facilities (name, facility_type_id, location, capacity) VALUES
-  ('Main Swimming Pool',   1, 'Resort Grounds',    120),
-  ('Grand Ballroom',       2, 'Convention Center', 300),
-  ('Beachfront Cottage A', 3, 'Beachfront',          6),
-  ('Tennis Court',         4, 'Sports Complex',      4),
-  ('Garden Pavilion',      6, 'Garden Area',       150);
+-- Camp catalogues
+INSERT INTO facilitators (name, specialization, phone, email) VALUES
+  ('Mark Villanueva', 'Camp Counselor',       '0917-100-0001', 'mark.villanueva@wolphilippines.org'),
+  ('Grace Bautista',  'Camp Nurse',           '0917-100-0002', 'grace.bautista@wolphilippines.org'),
+  ('Paolo Mendoza',   'Sports Coach',         '0917-100-0003', 'paolo.mendoza@wolphilippines.org'),
+  ('Rhea Castillo',   'Activities Coordinator','0917-100-0004', 'rhea.castillo@wolphilippines.org'),
+  ('Daniel Aguirre',  'Worship Leader',       '0917-100-0005', 'daniel.aguirre@wolphilippines.org'),
+  ('Nina Salazar',    'Dining Supervisor',    '0917-100-0006', 'nina.salazar@wolphilippines.org');
+
+-- On-site meals: prices are bundled into the packages (not published per item).
+INSERT INTO food_options (name, meal_type, price, description) VALUES
+  ('Managed Buffet Meal',       'Buffet', 0.00, 'Camp-managed buffet served in the Dining Hall (included in the day tour and overnight packages).'),
+  ('Snack Shack Bites',         'Snack',  0.00, 'Light bites and refreshments from the Snack Shack.'),
+  ('Grilled Hotdogs & S''mores','Snack',  0.00, 'Outdoor grilling set for tenting and bonfire nights.'),
+  ('Welcome Refreshment',       'Snack',  0.00, 'Welcome drink served on arrival.');
+
+-- Published packages (Standard Group Rate, under 120 people) — rates as of Nov 04, 2025.
+INSERT INTO food_packages (name, price_per_head, min_guests, inclusions, description) VALUES
+  ('Day Tour Package 1',       200.00,  1, 'Day tour 8AM-5PM: swimming pool, non-AC gather area/session hall, and sports equipment.', 'Package inclusion: day tour without meals.'),
+  ('Day Tour Package 2',       490.00,  1, 'Day tour 8AM-5PM with managed lunch buffet, swimming pool, session hall, and sports equipment.', 'Package inclusion: day tour with lunch.'),
+  ('Overnight Non-AC Dorm',   1275.00,  1, 'Non-AC accommodation with beddings (9AM-8AM or 2PM-1PM), 3 managed buffet meals, swimming pool, session hall, sports equipment.', 'Package inclusion: overnight non-AC dorm.'),
+  ('Overnight AC Dorm',       1665.00,  1, 'AC accommodation with beddings (9AM-8AM or 2PM-1PM), 3 managed buffet meals, swimming pool, session hall, sports equipment.', 'Package inclusion: overnight AC dorm.'),
+  ('Outdoor Package 1',        450.00,  1, 'Tenting & grilling area (2PM-1PM), swimming pool, sports equipment, and 1 bonfire pack. No meals.', 'Package inclusion: outdoor tenting without meals.'),
+  ('Outdoor Package 2',       1285.00,  1, 'Tenting & grilling area (2PM-1PM), 3 managed buffet meals, swimming pool, sports equipment, and 1 bonfire pack.', 'Package inclusion: outdoor tenting with meals.'),
+  ('Executive Room Package',  1275.00,  1, 'Air-conditioned executive room (fridge, water dispenser, kettle, towels, hot/cold shower) plus P2,500 per room per night. Includes 3 buffet meals.', 'Package inclusion: executive room.');
+
+-- Outdoor / riverside activities (zipline and 360 swing rates are published; others on request).
+INSERT INTO activities (name, price, duration_minutes, description) VALUES
+  ('Zipline',          90.00,   2, 'Adrenaline zipline across the camp. Minimum 20 pax; weather-dependent.'),
+  ('360-Degree Swing', 75.00,   2, 'Thrilling 360-degree swing. Minimum 5 pax; weather-dependent.'),
+  ('ATV Ride',          0.00,  30, 'Riverside Adventure Camp ATV ride. Rate on request.'),
+  ('River Tubing',      0.00,  60, 'Riverside tubing adventure. Rate on request.'),
+  ('Kayaking',          0.00,  60, 'Kayak along the river. Rate on request.'),
+  ('Bonfire Night',     0.00,  90, 'Evening bonfire (a bonfire pack is included in the outdoor packages).');
+
+-- Payment options documented by the client: online payment during pre-registration, or cash on day one.
+INSERT INTO payment_methods (name, instructions) VALUES
+  ('Online Payment', 'Pay through the secure payment link provided during online pre-registration (recommended to secure your slot).'),
+  ('Cash on Arrival', 'Settle the balance at the camp office on the first day of your stay.');
+
+INSERT INTO facilities (name, facility_type_id, location, address, map_url, capacity) VALUES
+  ('Main Swimming Pool',         1, 'Pool Area',         'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6', 120),
+  ('Soccer Field',               4, 'Sports Area',       'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6', 100),
+  ('Basketball Court (Covered)', 4, 'Sports Area',       'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6',  50),
+  ('Basketball Court (Outdoor)', 4, 'Sports Area',       'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6',  50),
+  ('Playground',                 5, 'Camp Grounds',      'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6',  30),
+  ('Amphitheater',               2, 'Camp Grounds',      'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6', 250),
+  ('Dining Hall',                2, 'Main Building',     'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6', 300),
+  ('Auditorium',                 2, 'Multifunction Hall','Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6', 400),
+  ('Upper Hall',                 2, 'Multifunction Hall','Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6', 150),
+  ('Standard Cabin',             3, 'Cabin Area',        'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6',  12),
+  ('Executive Cabin',            3, 'Cabin Area',        'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6',   6),
+  ('Riverside Cottage',          6, 'Riverside',         'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6',  10),
+  ('Tenting Area',               5, 'Riverside',         'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6', 100),
+  ('Snack Shack',                5, 'Camp Grounds',      'Brgy. Perez, Calauan, Laguna 4012', 'https://goo.gl/maps/4txw5UAfcFvcAY4h6',  40);
+
+-- On-site meal options per facility
+INSERT INTO facility_food_option (facility_id, food_option_id) VALUES
+  (1, 4), (1, 2),
+  (6, 1), (7, 1), (7, 4),
+  (8, 1), (9, 4),
+  (10, 2), (11, 2),
+  (13, 3), (14, 2), (14, 4);
 
 INSERT INTO operating_hours (facility_id, day_of_week, open_time, close_time)
 SELECT f.id, d, '06:00'::time, '22:00'::time
 FROM facilities f CROSS JOIN generate_series(1,7) d;
 
-INSERT INTO bookings (user_id, facility_id, start_time, end_time, purpose, status) VALUES
-  (3, 1, '2026-10-15 09:00:00+08','2026-10-15 11:00:00+08','Pool party for birthday',    'approved'),
-  (4, 2, '2026-10-16 13:00:00+08','2026-10-16 16:00:00+08','Beach wedding reception',    'pending'),
-  (5, 3, '2026-10-17 08:00:00+08','2026-10-17 12:00:00+08','Corporate team building',    'approved'),
-  (3, 4, '2026-10-20 14:00:00+08','2026-10-20 20:00:00+08','Family reunion',             'pending'),
-  (4, 5, '2026-10-25 18:00:00+08','2026-10-25 22:00:00+08','Company seminar and workshop','approved');
+INSERT INTO bookings (user_id, facility_id, start_time, end_time, purpose, guest_count, facilitator_id, food_package_id, payment_method_id, status) VALUES
+  (3,  1, '2026-10-15 09:00:00+08','2026-10-15 11:00:00+08','Youth Summer Camp',        25, 1, 1, 1, 'approved'),
+  (4,  8, '2026-10-16 13:00:00+08','2026-10-16 16:00:00+08','Church Retreat',          120, 2, 4, 1, 'pending'),
+  (5, 10, '2026-10-17 08:00:00+08','2026-10-17 12:00:00+08','Family Reunion',            4, 1, 3, 1, 'approved'),
+  (3, 11, '2026-10-20 14:00:00+08','2026-10-20 20:00:00+08','Barkada Getaway',           4, 2, 7, 2, 'pending'),
+  (4,  7, '2026-10-25 18:00:00+08','2026-10-25 22:00:00+08','Leadership Seminar',       60, 6, 2, 1, 'approved');
+
+-- Activities attached to bookings
+INSERT INTO booking_activity (booking_id, activity_id) VALUES
+  (1, 1), (1, 2),
+  (2, 6),
+  (3, 3), (3, 4),
+  (5, 2), (5, 5);
 
 INSERT INTO blackout_dates (facility_id, blackout_date, reason, is_global) VALUES
-  (NULL, CURRENT_DATE + 30, 'Resort-wide Annual Maintenance Day', TRUE),
-  (3,    CURRENT_DATE + 7,  'Beachfront Cottage A Deep Cleaning', FALSE);
+  (NULL, CURRENT_DATE + 30, 'Camp-wide Annual Maintenance Day', TRUE),
+  (10,   CURRENT_DATE + 7,  'Standard Cabin Deep Cleaning', FALSE);
 
 \x
 SELECT 'DB setup complete!' AS status,
        (SELECT COUNT(*) FROM users)               AS users,
        (SELECT COUNT(*) FROM facilities)          AS facilities,
        (SELECT COUNT(*) FROM bookings)            AS bookings,
+       (SELECT COUNT(*) FROM facilitators)        AS facilitators,
+       (SELECT COUNT(*) FROM food_options)        AS food_options,
+       (SELECT COUNT(*) FROM food_packages)       AS food_packages,
+       (SELECT COUNT(*) FROM activities)          AS activities,
+       (SELECT COUNT(*) FROM payment_methods)     AS payment_methods,
        (SELECT COUNT(*) FROM booking_status_log)  AS status_logs;
 \x

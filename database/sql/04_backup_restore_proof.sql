@@ -15,7 +15,14 @@ UNION ALL SELECT 'facilities',          COUNT(*) FROM facilities
 UNION ALL SELECT 'operating_hours',     COUNT(*) FROM operating_hours
 UNION ALL SELECT 'blackout_dates',      COUNT(*) FROM blackout_dates
 UNION ALL SELECT 'bookings',            COUNT(*) FROM bookings
-UNION ALL SELECT 'booking_status_log',  COUNT(*) FROM booking_status_log;
+UNION ALL SELECT 'booking_status_log',  COUNT(*) FROM booking_status_log
+UNION ALL SELECT 'facilitators',        COUNT(*) FROM facilitators
+UNION ALL SELECT 'food_options',        COUNT(*) FROM food_options
+UNION ALL SELECT 'food_packages',       COUNT(*) FROM food_packages
+UNION ALL SELECT 'activities',          COUNT(*) FROM activities
+UNION ALL SELECT 'payment_methods',     COUNT(*) FROM payment_methods
+UNION ALL SELECT 'facility_food_option',COUNT(*) FROM facility_food_option
+UNION ALL SELECT 'booking_activity',    COUNT(*) FROM booking_activity;
 
 SELECT 'BEFORE RESTORE (source)' AS when_snapshot, tbl, n FROM pre_restore_counts ORDER BY tbl;
 
@@ -59,7 +66,14 @@ SELECT 'BEFORE RESTORE (source)' AS when_snapshot, tbl, n FROM pre_restore_count
 -- UNION ALL SELECT 'operating_hours',     COUNT(*) FROM operating_hours
 -- UNION ALL SELECT 'blackout_dates',      COUNT(*) FROM blackout_dates
 -- UNION ALL SELECT 'bookings',            COUNT(*) FROM bookings
--- UNION ALL SELECT 'booking_status_log',  COUNT(*) FROM booking_status_log;
+-- UNION ALL SELECT 'booking_status_log',  COUNT(*) FROM booking_status_log
+-- UNION ALL SELECT 'facilitators',        COUNT(*) FROM facilitators
+-- UNION ALL SELECT 'food_options',        COUNT(*) FROM food_options
+-- UNION ALL SELECT 'food_packages',       COUNT(*) FROM food_packages
+-- UNION ALL SELECT 'activities',          COUNT(*) FROM activities
+-- UNION ALL SELECT 'payment_methods',     COUNT(*) FROM payment_methods
+-- UNION ALL SELECT 'facility_food_option',COUNT(*) FROM facility_food_option
+-- UNION ALL SELECT 'booking_activity',    COUNT(*) FROM booking_activity;
 --
 -- SELECT 'AFTER RESTORE (test_restore)' AS when_snapshot, tbl, n FROM post_restore_counts ORDER BY tbl;
 --

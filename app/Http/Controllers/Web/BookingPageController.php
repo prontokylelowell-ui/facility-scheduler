@@ -3,11 +3,18 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Mail\BookingConfirmation;
+use App\Models\Activity;
 use App\Models\Booking;
+use App\Models\Facilitator;
 use App\Models\Facility;
+use App\Models\FoodPackage;
+use App\Models\PaymentMethod;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Blade CRUD for the Bookings entity (core entity #2).
@@ -21,19 +28,65 @@ class BookingPageController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Booking::with(['facility.facilityType', 'user', 'statusLogs']);
+        $user = Auth::user();
+        $isAdmin = $user->isAdmin();
 
-        if (! Auth::user()->isAdmin()) {
-            $query->where('user_id', Auth::id());
+        $query = Booking::with([
+            'facility.facilityType', 'facility.foodOptions', 'user', 'statusLogs',
+            'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+        ]);
+
+        if (! $isAdmin) {
+            $query->where('user_id', $user->id);
         }
 
         if ($request->filled('status') && in_array($request->status, Booking::validStatuses(), true)) {
             $query->where('status', $request->status);
         }
 
+        // Status counters for the dashboard cards (admins see the whole camp,
+        // guests see only their own requests).
+        $scope = Booking::query();
+        if (! $isAdmin) {
+            $scope->where('user_id', $user->id);
+        }
+
+        $counts = [
+            'total' => (clone $scope)->count(),
+            'pending' => (clone $scope)->where('status', Booking::STATUS_PENDING)->count(),
+            'approved' => (clone $scope)->where('status', Booking::STATUS_APPROVED)->count(),
+            'rejected' => (clone $scope)->where('status', Booking::STATUS_REJECTED)->count(),
+            'cancelled' => (clone $scope)->where('status', Booking::STATUS_CANCELLED)->count(),
+        ];
+
+        // The next confirmed/pending visit, highlighted at the top of the page.
+        $upcoming = (clone $scope)
+            ->with(['facility.facilityType', 'foodPackage'])
+            ->whereIn('status', [Booking::STATUS_PENDING, Booking::STATUS_APPROVED])
+            ->where('end_time', '>=', now())
+            ->orderBy('start_time')
+            ->first();
+
+        $pendingQueue = $isAdmin
+            ? Booking::with(['facility', 'user'])
+                ->where('status', Booking::STATUS_PENDING)
+                ->orderBy('start_time')
+                ->take(5)
+                ->get()
+            : collect();
+
         return view('bookings.index', [
             'bookings' => $query->orderByDesc('start_time')->paginate(10)->withQueryString(),
-            'facilities' => Facility::where('is_active', true)->orderBy('name')->get(),
+            'facilities' => Facility::with('foodOptions')->where('is_active', true)->orderBy('name')->get(),
+            'facilitators' => Facilitator::where('is_active', true)->orderBy('name')->get(),
+            'foodPackages' => FoodPackage::where('is_active', true)->orderBy('name')->get(),
+            'paymentMethods' => PaymentMethod::where('is_active', true)->orderBy('name')->get(),
+            'activities' => Activity::where('is_active', true)->orderBy('name')->get(),
+            'selectedFacilityId' => $request->integer('facility') ?: null,
+            'isAdmin' => $isAdmin,
+            'counts' => $counts,
+            'upcoming' => $upcoming,
+            'pendingQueue' => $pendingQueue,
         ]);
     }
 
@@ -44,9 +97,21 @@ class BookingPageController extends Controller
             'start_time' => 'required|date',
             'end_time' => 'required|date|after:start_time',
             'purpose' => 'required|string|max:255',
+            'guest_count' => 'required|integer|min:1',
+            'facilitator_id' => 'nullable|integer|exists:facilitators,id',
+            'food_package_id' => 'nullable|integer|exists:food_packages,id',
+            'payment_method_id' => 'nullable|integer|exists:payment_methods,id',
+            'activities' => 'nullable|array',
+            'activities.*' => 'integer|exists:activities,id',
         ]);
 
         $facility = Facility::findOrFail($validated['facility_id']);
+
+        if ($validated['guest_count'] > $facility->capacity) {
+            return back()
+                ->withErrors(['guest_count' => 'This facility can accommodate at most '.$facility->capacity.' guests.'])
+                ->withInput();
+        }
 
         if (! $facility->isAvailable($validated['start_time'], $validated['end_time'])) {
             return back()
@@ -55,14 +120,26 @@ class BookingPageController extends Controller
         }
 
         try {
-            Booking::create([
-                'user_id' => Auth::id(),
-                'facility_id' => $validated['facility_id'],
-                'start_time' => $validated['start_time'],
-                'end_time' => $validated['end_time'],
-                'purpose' => $validated['purpose'],
-                'status' => Booking::STATUS_PENDING,
-            ]);
+            $booking = DB::transaction(function () use ($validated) {
+                $booking = Booking::create([
+                    'user_id' => Auth::id(),
+                    'facility_id' => $validated['facility_id'],
+                    'start_time' => $validated['start_time'],
+                    'end_time' => $validated['end_time'],
+                    'purpose' => $validated['purpose'],
+                    'guest_count' => $validated['guest_count'],
+                    'facilitator_id' => $validated['facilitator_id'] ?? null,
+                    'food_package_id' => $validated['food_package_id'] ?? null,
+                    'payment_method_id' => $validated['payment_method_id'] ?? null,
+                    'status' => Booking::STATUS_PENDING,
+                ]);
+
+                if (! empty($validated['activities'])) {
+                    $booking->activities()->sync($validated['activities']);
+                }
+
+                return $booking;
+            });
         } catch (QueryException $e) {
             // Postgres exclusion constraint (no_overlap) — the DB-level safety net.
             return back()
@@ -70,8 +147,18 @@ class BookingPageController extends Controller
                 ->withInput();
         }
 
+        // Confirmation email — best-effort: a mail transport hiccup must never
+        // discard a booking that has already been committed.
+        try {
+            Mail::to(Auth::user()->email)->send(new BookingConfirmation($booking->load([
+                'facility.facilityType', 'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+            ])));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         return redirect()->route('bookings.index')
-            ->with('success', 'Booking submitted. Status: pending.');
+            ->with('popup', 'Your booking request for "'.$facility->name.'" has been sent, and a confirmation email is on its way to '.Auth::user()->email.'. It is now pending admin approval — you can track it in your booking history below.');
     }
 
     public function cancel(Booking $booking)

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Booking extends Model
@@ -17,6 +18,10 @@ class Booking extends Model
         'start_time',
         'end_time',
         'purpose',
+        'guest_count',
+        'facilitator_id',
+        'food_package_id',
+        'payment_method_id',
         'status',
         'admin_remarks',
     ];
@@ -24,6 +29,7 @@ class Booking extends Model
     protected $casts = [
         'start_time' => 'datetime',
         'end_time' => 'datetime',
+        'guest_count' => 'integer',
     ];
 
     public const STATUS_PENDING = 'pending';
@@ -57,6 +63,26 @@ class Booking extends Model
     public function statusLogs(): HasMany
     {
         return $this->hasMany(BookingStatusLog::class);
+    }
+
+    public function facilitator(): BelongsTo
+    {
+        return $this->belongsTo(Facilitator::class);
+    }
+
+    public function foodPackage(): BelongsTo
+    {
+        return $this->belongsTo(FoodPackage::class);
+    }
+
+    public function paymentMethod(): BelongsTo
+    {
+        return $this->belongsTo(PaymentMethod::class);
+    }
+
+    public function activities(): BelongsToMany
+    {
+        return $this->belongsToMany(Activity::class, 'booking_activity');
     }
 
     public function approve($remarks = null): void

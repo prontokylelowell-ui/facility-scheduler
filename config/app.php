@@ -2,7 +2,7 @@
 
 return [
 
-    'name' => env('APP_NAME', 'Resort Booking'),
+    'name' => env('APP_NAME', 'Word of Life Camp & Conference Center'),
 
     'env' => env('APP_ENV', 'production'),
 

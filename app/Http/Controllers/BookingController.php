@@ -17,7 +17,10 @@ class BookingController extends Controller
 
     public function index(Request $request)
     {
-        $query = Booking::with(['user', 'facility.facilityType', 'statusLogs']);
+        $query = Booking::with([
+            'user', 'facility.facilityType', 'statusLogs',
+            'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+        ]);
 
         if (! Auth::user()->isAdmin()) {
             $query->where('user_id', Auth::id());
@@ -55,9 +58,22 @@ class BookingController extends Controller
             'start_time' => 'required|date',
             'end_time' => 'required|date|after:start_time',
             'purpose' => 'required|string|max:255',
+            'guest_count' => 'required|integer|min:1',
+            'facilitator_id' => 'nullable|integer|exists:facilitators,id',
+            'food_package_id' => 'nullable|integer|exists:food_packages,id',
+            'payment_method_id' => 'nullable|integer|exists:payment_methods,id',
+            'activities' => 'nullable|array',
+            'activities.*' => 'integer|exists:activities,id',
         ]);
 
         $facility = Facility::findOrFail($validated['facility_id']);
+
+        if ($validated['guest_count'] > $facility->capacity) {
+            return response()->json([
+                'message' => 'The number of guests exceeds this facility\'s capacity of '.$facility->capacity.'.',
+                'errors' => ['guest_count' => ['Guest count exceeds facility capacity.']],
+            ], 422);
+        }
 
         $isAvailable = $facility->isAvailable(
             $validated['start_time'],
@@ -71,18 +87,32 @@ class BookingController extends Controller
             ], 422);
         }
 
-        $booking = Booking::create([
-            'user_id' => Auth::id(),
-            'facility_id' => $validated['facility_id'],
-            'start_time' => $validated['start_time'],
-            'end_time' => $validated['end_time'],
-            'purpose' => $validated['purpose'],
-            'status' => Booking::STATUS_PENDING,
-        ]);
+        $booking = DB::transaction(function () use ($validated) {
+            $booking = Booking::create([
+                'user_id' => Auth::id(),
+                'facility_id' => $validated['facility_id'],
+                'start_time' => $validated['start_time'],
+                'end_time' => $validated['end_time'],
+                'purpose' => $validated['purpose'],
+                'guest_count' => $validated['guest_count'],
+                'facilitator_id' => $validated['facilitator_id'] ?? null,
+                'food_package_id' => $validated['food_package_id'] ?? null,
+                'payment_method_id' => $validated['payment_method_id'] ?? null,
+                'status' => Booking::STATUS_PENDING,
+            ]);
+
+            if (! empty($validated['activities'])) {
+                $booking->activities()->sync($validated['activities']);
+            }
+
+            return $booking;
+        });
 
         return response()->json([
             'message' => 'Booking created successfully. Status: pending.',
-            'data' => $booking->load('facility.facilityType'),
+            'data' => $booking->load([
+                'facility.facilityType', 'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+            ]),
         ], 201);
     }
 
@@ -93,7 +123,10 @@ class BookingController extends Controller
         }
 
         return response()->json([
-            'data' => $booking->load(['user', 'facility.facilityType', 'statusLogs.changedBy']),
+            'data' => $booking->load([
+                'user', 'facility.facilityType', 'facility.foodOptions', 'statusLogs.changedBy',
+                'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+            ]),
         ]);
     }
 

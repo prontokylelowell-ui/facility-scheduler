@@ -11,7 +11,7 @@ class FacilityController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Facility::with('facilityType')
+        $query = Facility::with('facilityType', 'foodOptions')
             ->where('is_active', true);
 
         if ($request->filled('type')) {
@@ -32,7 +32,7 @@ class FacilityController extends Controller
     public function show(Facility $facility)
     {
         return response()->json([
-            'data' => $facility->load('facilityType', 'operatingHours', 'blackoutDates'),
+            'data' => $facility->load('facilityType', 'foodOptions', 'operatingHours', 'blackoutDates'),
         ]);
     }
 
@@ -66,6 +66,8 @@ class FacilityController extends Controller
             'name' => 'required|string|max:150|unique:facilities,name',
             'facility_type_id' => 'required|integer|exists:facility_types,id',
             'location' => 'required|string|max:200',
+            'address' => 'nullable|string|max:255',
+            'map_url' => 'nullable|url|max:500',
             'capacity' => 'required|integer|min:1',
             'notes' => 'nullable|string',
             'is_active' => 'sometimes|boolean',
@@ -88,6 +90,8 @@ class FacilityController extends Controller
             'name' => 'sometimes|required|string|max:150|unique:facilities,name,'.$facility->id,
             'facility_type_id' => 'sometimes|required|integer|exists:facility_types,id',
             'location' => 'sometimes|required|string|max:200',
+            'address' => 'nullable|string|max:255',
+            'map_url' => 'nullable|url|max:500',
             'capacity' => 'sometimes|required|integer|min:1',
             'notes' => 'nullable|string',
             'is_active' => 'sometimes|boolean',

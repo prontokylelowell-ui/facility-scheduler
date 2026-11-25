@@ -26,6 +26,18 @@ VALUES (2, 1,
 -- Expected ERROR:  new row for relation "bookings" violates check constraint "bookings_status_check"
 
 -- -----------------------------------------------------------------------------
+-- 2b. CHECK constraint: guest_count must be greater than 0
+-- -----------------------------------------------------------------------------
+INSERT INTO bookings (user_id, facility_id, start_time, end_time, purpose, status, guest_count)
+VALUES (2, 1,
+        '2026-10-15 14:00:00+08',
+        '2026-10-15 16:00:00+08',
+        'Test invalid guest count',
+        'pending',
+        0);                       -- zero guests -> should fail
+-- Expected ERROR:  new row for relation "bookings" violates check constraint "bookings_guest_count_check"
+
+-- -----------------------------------------------------------------------------
 -- 3. EXCLUSION constraint: prevent double-booking at the DB level
 -- -----------------------------------------------------------------------------
 -- First, make a valid booking:
