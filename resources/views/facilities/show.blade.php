@@ -315,7 +315,7 @@
 
                 <div class="rail-note">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 9h16"/></svg>
-                    <span>Questions? Email <a href="mailto:reception@wolphilippines.org">reception@wolphilippines.org</a>.</span>
+                    <span>Questions? Call Laguna Camp at <a href="tel:+63495575924">(049) 557 5924</a> or email <a href="mailto:lagunacamp@wolphilippines.org">lagunacamp@wolphilippines.org</a>.</span>
                 </div>
             </div>
 

@@ -192,6 +192,16 @@ CREATE TABLE booking_activity (
     UNIQUE (booking_id, activity_id)
 );
 
+-- On-site meal options a guest picked for their booking.
+CREATE TABLE booking_food_option (
+    id             SERIAL PRIMARY KEY,
+    booking_id     BIGINT  NOT NULL REFERENCES bookings(id)     ON DELETE CASCADE,
+    food_option_id INTEGER NOT NULL REFERENCES food_options(id) ON DELETE CASCADE,
+    created_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (booking_id, food_option_id)
+);
+
 -- New columns on existing tables.
 ALTER TABLE facilities ADD COLUMN address VARCHAR(255);
 ALTER TABLE facilities ADD COLUMN map_url VARCHAR(500);
@@ -201,6 +211,14 @@ ALTER TABLE bookings ADD COLUMN facilitator_id    INTEGER REFERENCES facilitator
 ALTER TABLE bookings ADD COLUMN food_package_id   INTEGER REFERENCES food_packages(id)   ON DELETE SET NULL;
 ALTER TABLE bookings ADD COLUMN payment_method_id INTEGER REFERENCES payment_methods(id) ON DELETE SET NULL;
 ALTER TABLE bookings ADD CONSTRAINT bookings_guest_count_check CHECK (guest_count > 0);
+
+-- Guest breakdown + dietary notes.
+ALTER TABLE bookings ADD COLUMN pwd_count      INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN children_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN senior_count   INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN allergies      TEXT;
+ALTER TABLE bookings ADD CONSTRAINT bookings_guest_breakdown_check
+  CHECK (pwd_count + children_count + senior_count <= guest_count);
 
 -- =============================================================================
 -- 2. PL/pgSQL FUNCTION + TRIGGER
@@ -287,13 +305,15 @@ GRANT SELECT, USAGE ON ALL SEQUENCES IN SCHEMA public TO app_user;
 GRANT ALL       ON roles, users, facility_types, facilities, operating_hours,
                   blackout_dates, bookings, booking_status_log,
                   facilitators, food_options, food_packages, activities,
-                  payment_methods, facility_food_option, booking_activity  TO app_admin;
+                  payment_methods, facility_food_option, booking_activity,
+                  booking_food_option                                     TO app_admin;
 GRANT SELECT    ON facility_types, facilities, operating_hours, blackout_dates,
                   roles, users,
                   facilitators, food_options, food_packages, activities,
                   payment_methods, facility_food_option                    TO app_user;
 GRANT SELECT, INSERT, UPDATE ON bookings                                    TO app_user;
 GRANT SELECT, INSERT, DELETE ON booking_activity                            TO app_user;
+GRANT SELECT, INSERT, DELETE ON booking_food_option                         TO app_user;
 GRANT INSERT    ON users                                                    TO app_user;  -- registration
 GRANT SELECT    ON booking_status_log                                       TO app_user;
 GRANT SELECT    ON ALL TABLES IN SCHEMA public                              TO report_viewer;
@@ -301,9 +321,10 @@ GRANT SELECT    ON ALL TABLES IN SCHEMA public                              TO r
 -- RLS is enabled only on bookings / booking_status_log.
 -- It is NOT enabled on `users`, because authentication must read the user row
 -- by email *before* app.user_id is known (chicken-and-egg on login).
-ALTER TABLE bookings           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE booking_status_log ENABLE ROW LEVEL SECURITY;
-ALTER TABLE booking_activity   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bookings            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_status_log  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_activity    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_food_option ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY own_bookings_select ON bookings FOR SELECT
   USING (current_user = 'app_admin' OR user_id = current_setting('app.user_id', true)::INTEGER);
@@ -335,6 +356,19 @@ CREATE POLICY own_booking_activity ON booking_activity
   WITH CHECK (
     current_user = 'app_admin'
     OR EXISTS (SELECT 1 FROM bookings b WHERE b.id = booking_activity.booking_id
+               AND b.user_id = current_setting('app.user_id', true)::INTEGER)
+  );
+
+-- A guest may only attach/detach meal options on their OWN bookings.
+CREATE POLICY own_booking_food_option ON booking_food_option
+  USING (
+    current_user = 'app_admin'
+    OR EXISTS (SELECT 1 FROM bookings b WHERE b.id = booking_food_option.booking_id
+               AND b.user_id = current_setting('app.user_id', true)::INTEGER)
+  )
+  WITH CHECK (
+    current_user = 'app_admin'
+    OR EXISTS (SELECT 1 FROM bookings b WHERE b.id = booking_food_option.booking_id
                AND b.user_id = current_setting('app.user_id', true)::INTEGER)
   );
 

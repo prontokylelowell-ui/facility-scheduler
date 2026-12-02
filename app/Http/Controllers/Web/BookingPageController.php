@@ -33,7 +33,7 @@ class BookingPageController extends Controller
 
         $query = Booking::with([
             'facility.facilityType', 'facility.foodOptions', 'user', 'statusLogs',
-            'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+            'facilitator', 'foodPackage', 'paymentMethod', 'activities', 'foodOptions',
         ]);
 
         if (! $isAdmin) {
@@ -75,9 +75,21 @@ class BookingPageController extends Controller
                 ->get()
             : collect();
 
+        $facilities = Facility::with('foodOptions')->where('is_active', true)->orderBy('name')->get();
+
         return view('bookings.index', [
             'bookings' => $query->orderByDesc('start_time')->paginate(10)->withQueryString(),
-            'facilities' => Facility::with('foodOptions')->where('is_active', true)->orderBy('name')->get(),
+            'facilities' => $facilities,
+            'facilityFoodOptions' => $facilities->mapWithKeys(function (Facility $facility) {
+                return [$facility->id => $facility->foodOptions->map(function ($option) {
+                    return [
+                        'id' => $option->id,
+                        'name' => $option->name,
+                        'description' => $option->description,
+                        'price' => (float) $option->price,
+                    ];
+                })->values()->all()];
+            }),
             'facilitators' => Facilitator::where('is_active', true)->orderBy('name')->get(),
             'foodPackages' => FoodPackage::where('is_active', true)->orderBy('name')->get(),
             'paymentMethods' => PaymentMethod::where('is_active', true)->orderBy('name')->get(),
@@ -98,12 +110,28 @@ class BookingPageController extends Controller
             'end_time' => 'required|date|after:start_time',
             'purpose' => 'required|string|max:255',
             'guest_count' => 'required|integer|min:1',
+            'pwd_count' => 'nullable|integer|min:0',
+            'children_count' => 'nullable|integer|min:0',
+            'senior_count' => 'nullable|integer|min:0',
+            'allergies' => 'nullable|string|max:1000',
             'facilitator_id' => 'nullable|integer|exists:facilitators,id',
             'food_package_id' => 'nullable|integer|exists:food_packages,id',
             'payment_method_id' => 'nullable|integer|exists:payment_methods,id',
             'activities' => 'nullable|array',
             'activities.*' => 'integer|exists:activities,id',
+            'food_options' => 'nullable|array',
+            'food_options.*' => 'integer|exists:food_options,id',
         ]);
+
+        $breakdown = ($validated['pwd_count'] ?? 0)
+            + ($validated['children_count'] ?? 0)
+            + ($validated['senior_count'] ?? 0);
+
+        if ($breakdown > $validated['guest_count']) {
+            return back()
+                ->withErrors(['guest_count' => 'The guest breakdown cannot be more than the total number of guests.'])
+                ->withInput();
+        }
 
         $facility = Facility::findOrFail($validated['facility_id']);
 
@@ -128,6 +156,10 @@ class BookingPageController extends Controller
                     'end_time' => $validated['end_time'],
                     'purpose' => $validated['purpose'],
                     'guest_count' => $validated['guest_count'],
+                    'pwd_count' => $validated['pwd_count'] ?? 0,
+                    'children_count' => $validated['children_count'] ?? 0,
+                    'senior_count' => $validated['senior_count'] ?? 0,
+                    'allergies' => $validated['allergies'] ?? null,
                     'facilitator_id' => $validated['facilitator_id'] ?? null,
                     'food_package_id' => $validated['food_package_id'] ?? null,
                     'payment_method_id' => $validated['payment_method_id'] ?? null,
@@ -136,6 +168,10 @@ class BookingPageController extends Controller
 
                 if (! empty($validated['activities'])) {
                     $booking->activities()->sync($validated['activities']);
+                }
+
+                if (! empty($validated['food_options'])) {
+                    $booking->foodOptions()->sync($validated['food_options']);
                 }
 
                 return $booking;
@@ -151,7 +187,7 @@ class BookingPageController extends Controller
         // discard a booking that has already been committed.
         try {
             Mail::to(Auth::user()->email)->send(new BookingConfirmation($booking->load([
-                'facility.facilityType', 'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+                'facility.facilityType', 'facilitator', 'foodPackage', 'paymentMethod', 'activities', 'foodOptions',
             ])));
         } catch (\Throwable $e) {
             report($e);

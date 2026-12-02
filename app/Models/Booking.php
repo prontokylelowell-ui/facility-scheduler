@@ -19,6 +19,10 @@ class Booking extends Model
         'end_time',
         'purpose',
         'guest_count',
+        'pwd_count',
+        'children_count',
+        'senior_count',
+        'allergies',
         'facilitator_id',
         'food_package_id',
         'payment_method_id',
@@ -30,6 +34,9 @@ class Booking extends Model
         'start_time' => 'datetime',
         'end_time' => 'datetime',
         'guest_count' => 'integer',
+        'pwd_count' => 'integer',
+        'children_count' => 'integer',
+        'senior_count' => 'integer',
     ];
 
     public const STATUS_PENDING = 'pending';
@@ -83,6 +90,11 @@ class Booking extends Model
     public function activities(): BelongsToMany
     {
         return $this->belongsToMany(Activity::class, 'booking_activity');
+    }
+
+    public function foodOptions(): BelongsToMany
+    {
+        return $this->belongsToMany(FoodOption::class, 'booking_food_option');
     }
 
     public function approve($remarks = null): void

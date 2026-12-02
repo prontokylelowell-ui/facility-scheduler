@@ -139,9 +139,12 @@
             @endauth
         </div>
         <div>
-            <h4>Reception</h4>
-            <p class="mb-0">Need a hand?</p>
-            <a href="mailto:reception@wolphilippines.org">reception@wolphilippines.org</a>
+            <h4>Laguna Camp</h4>
+            <p class="mb-0">Contact our camp team</p>
+            <a href="tel:+63495575924">Phone 1: (049) 557 5924</a>
+            <a href="tel:+639175289173">Phone 2: +639 17 528 9173</a>
+            <a href="tel:+639399075007">Phone 3: +639 39 907 5007</a>
+            <a href="mailto:lagunacamp@wolphilippines.org">lagunacamp@wolphilippines.org</a>
             <a href="https://goo.gl/maps/4txw5UAfcFvcAY4h6" target="_blank" rel="noopener">View on Google Maps</a>
         </div>
     </div>

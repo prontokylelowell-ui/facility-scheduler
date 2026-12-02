@@ -325,6 +325,114 @@
     }
 
     /* ----------------------------------------------------------------------
+       Booking form: guest breakdown + meal choices
+       ---------------------------------------------------------------------- */
+    (function () {
+        var form = document.getElementById('booking-form');
+        if (!form) return;
+
+        /* --- Guest breakdown: reveal the fields + keep them under the total --- */
+        var toggle = document.getElementById('guest-breakdown-toggle');
+        var breakdown = document.getElementById('guest-breakdown');
+        var guestInput = form.querySelector('[name="guest_count"]');
+        var pwd = form.querySelector('[name="pwd_count"]');
+        var children = form.querySelector('[name="children_count"]');
+        var seniors = form.querySelector('[name="senior_count"]');
+        var hint = document.getElementById('breakdown-hint');
+        var fields = [pwd, children, seniors];
+
+        var num = function (el) { return el ? (parseInt(el.value, 10) || 0) : 0; };
+
+        function syncBreakdown() {
+            if (breakdown && toggle) breakdown.hidden = !toggle.checked;
+        }
+
+        function checkBreakdown() {
+            if (!hint) return;
+            var total = guestInput ? (parseInt(guestInput.value, 10) || 0) : 0;
+            var sum = num(pwd) + num(children) + num(seniors);
+            if (sum > total) {
+                hint.textContent = 'Breakdown (' + sum + ') is more than the ' + total + ' guest' + (total === 1 ? '' : 's') + ' you entered — please adjust.';
+                hint.style.color = 'var(--rejected)';
+            } else {
+                hint.textContent = 'These counts must add up to no more than the total number of guests.';
+                hint.style.color = '';
+            }
+        }
+
+        if (toggle) {
+            toggle.addEventListener('change', function () {
+                syncBreakdown();
+                if (!toggle.checked) {
+                    fields.forEach(function (el) { if (el) el.value = 0; });
+                }
+                checkBreakdown();
+            });
+        }
+        fields.concat([guestInput]).forEach(function (el) {
+            if (el) el.addEventListener('input', checkBreakdown);
+        });
+        syncBreakdown();
+        checkBreakdown();
+
+        /* --- Meal choices: show the facility's food options once a package is picked --- */
+        var dataEl = document.getElementById('food-options-data');
+        var optionsGroup = document.getElementById('food-options-group');
+        var optionsList = document.getElementById('food-options-list');
+        var facilitySel = form.querySelector('[name="facility_id"]');
+        var foodSel = form.querySelector('[name="food_package_id"]');
+        var map = {};
+        if (dataEl) {
+            try { map = JSON.parse(dataEl.textContent) || {}; } catch (e) { map = {}; }
+        }
+
+        function selectedOptionIds() {
+            var out = {};
+            if (!optionsList) return out;
+            Array.prototype.slice.call(optionsList.querySelectorAll('input[type="checkbox"]')).forEach(function (i) {
+                if (i.checked) out[i.value] = true;
+            });
+            return out;
+        }
+
+        function renderFoodOptions() {
+            if (!optionsGroup || !optionsList) return;
+            if (!foodSel || !foodSel.value) {
+                optionsGroup.hidden = true;
+                optionsList.innerHTML = '';
+                return;
+            }
+            optionsGroup.hidden = false;
+
+            var chosen = selectedOptionIds();
+            var list = (facilitySel && facilitySel.value && map[facilitySel.value]) ? map[facilitySel.value] : [];
+
+            if (!list.length) {
+                optionsList.innerHTML = '<span class="muted small">' +
+                    (facilitySel && facilitySel.value
+                        ? 'No listed meal options for this facility — the kitchen will coordinate with you.'
+                        : 'Select a facility to see its on-site meal options.') +
+                    '</span>';
+                return;
+            }
+
+            optionsList.innerHTML = list.map(function (o) {
+                var meta = o.description
+                    ? '<small>' + o.description + '</small>'
+                    : (o.price > 0 ? '<small>\u20B1' + Number(o.price).toFixed(2) + '</small>' : '');
+                var checked = chosen[o.id] ? ' checked' : '';
+                return '<label class="check" for="food-option-' + o.id + '">' +
+                    '<input id="food-option-' + o.id + '" type="checkbox" name="food_options[]" value="' + o.id + '"' + checked + '>' +
+                    '<span>' + o.name + meta + '</span></label>';
+            }).join('');
+        }
+
+        if (facilitySel) facilitySel.addEventListener('change', renderFoodOptions);
+        if (foodSel) foodSel.addEventListener('change', renderFoodOptions);
+        renderFoodOptions();
+    })();
+
+    /* ----------------------------------------------------------------------
        Service worker-free: nothing else required.
        ---------------------------------------------------------------------- */
 })();

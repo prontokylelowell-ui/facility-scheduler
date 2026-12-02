@@ -206,6 +206,32 @@
                                 <input id="guest_count" type="number" name="guest_count" min="1" value="{{ old('guest_count', 1) }}" required>
                                 <span class="hint">We'll check this against the facility capacity.</span>
                             </div>
+                            <div class="form-group full">
+                                <label class="check" for="guest-breakdown-toggle">
+                                    <input id="guest-breakdown-toggle" type="checkbox" @checked(old('pwd_count') || old('children_count') || old('senior_count'))>
+                                    <span>
+                                        My group includes PWD, children, or senior citizens
+                                        <small>Tell us how many so we can prepare the venue and meals.</small>
+                                    </span>
+                                </label>
+                                <div id="guest-breakdown" class="form-grid" style="margin-top:14px" @if (! old('pwd_count') && ! old('children_count') && ! old('senior_count')) hidden @endif>
+                                    <div class="form-group">
+                                        <label for="pwd_count">PWD</label>
+                                        <input id="pwd_count" type="number" name="pwd_count" min="0" value="{{ old('pwd_count', 0) }}">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="children_count">Children below 7</label>
+                                        <input id="children_count" type="number" name="children_count" min="0" value="{{ old('children_count', 0) }}">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="senior_count">Senior citizens</label>
+                                        <input id="senior_count" type="number" name="senior_count" min="0" value="{{ old('senior_count', 0) }}">
+                                    </div>
+                                    <div class="form-group full">
+                                        <span class="hint" id="breakdown-hint">These counts must add up to no more than the total number of guests.</span>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -239,6 +265,16 @@
                                         </option>
                                     @endforeach
                                 </select>
+                            </div>
+                            <div class="form-group full" id="food-options-group" hidden>
+                                <label>Meal choices</label>
+                                <span class="hint" style="margin-bottom:10px">Pick the dishes your group would like — the list is based on the facility's on-site kitchen.</span>
+                                <div class="check-grid" id="food-options-list"></div>
+                            </div>
+                            <div class="form-group full">
+                                <label for="allergies">Food allergies &amp; dietary notes (optional)</label>
+                                <textarea id="allergies" name="allergies" rows="3" maxlength="1000" placeholder="e.g. Peanut allergy for 2 guests; 1 vegetarian">{{ old('allergies') }}</textarea>
+                                <span class="hint">Tell the kitchen about any allergies or dietary needs so we can prepare accordingly.</span>
                             </div>
                             <div class="form-group full">
                                 <label for="payment_method_id">Payment method (optional)</label>
@@ -319,6 +355,8 @@
                     </div>
                 </aside>
             </div>
+
+            <script type="application/json" id="food-options-data">@json($facilityFoodOptions)</script>
         </form>
     </div>
 
@@ -384,14 +422,28 @@
                                     <div class="muted small">{{ $booking->start_time?->format('g:i A') }} – {{ $booking->end_time?->format('g:i A') }}</div>
                                 </td>
                                 <td class="small">{{ $booking->purpose }}</td>
-                                <td class="small nowrap">{{ number_format($booking->guest_count) }}</td>
+                                <td class="small nowrap">
+                                    {{ number_format($booking->guest_count) }}
+                                    @php
+                                        $guestBreakdown = array_filter([
+                                            $booking->pwd_count ? $booking->pwd_count.' PWD' : null,
+                                            $booking->children_count ? $booking->children_count.' child'.($booking->children_count === 1 ? '' : 'ren') : null,
+                                            $booking->senior_count ? $booking->senior_count.' senior'.($booking->senior_count === 1 ? '' : 's') : null,
+                                        ]);
+                                    @endphp
+                                    @if ($guestBreakdown)
+                                        <div class="muted small">{{ implode(' · ', $guestBreakdown) }}</div>
+                                    @endif
+                                </td>
                                 <td>
                                     <div class="muted small flex flex-col gap-1">
                                         @if ($booking->facilitator) <span><strong>Facilitator:</strong> {{ $booking->facilitator->name }}</span> @endif
                                         @if ($booking->foodPackage) <span><strong>Meal:</strong> {{ $booking->foodPackage->name }}</span> @endif
+                                        @if ($booking->foodOptions->isNotEmpty()) <span><strong>Meal choices:</strong> {{ $booking->foodOptions->pluck('name')->join(', ') }}</span> @endif
+                                        @if ($booking->allergies) <span><strong>Allergies:</strong> {{ $booking->allergies }}</span> @endif
                                         @if ($booking->paymentMethod) <span><strong>Payment:</strong> {{ $booking->paymentMethod->name }}</span> @endif
                                         @if ($booking->activities->isNotEmpty()) <span><strong>Activities:</strong> {{ $booking->activities->pluck('name')->join(', ') }}</span> @endif
-                                        @if (! $booking->facilitator && ! $booking->foodPackage && ! $booking->paymentMethod && $booking->activities->isEmpty())
+                                        @if (! $booking->facilitator && ! $booking->foodPackage && $booking->foodOptions->isEmpty() && ! $booking->allergies && ! $booking->paymentMethod && $booking->activities->isEmpty())
                                             <span>—</span>
                                         @endif
                                     </div>

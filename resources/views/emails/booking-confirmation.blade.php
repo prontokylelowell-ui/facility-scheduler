@@ -80,6 +80,19 @@
                                     <td style="padding:10px 0; border-bottom:1px solid #E4E7EB; color:#4E6C8A;">Number of guests</td>
                                     <td style="padding:10px 0; border-bottom:1px solid #E4E7EB;">{{ $booking->guest_count }}</td>
                                 </tr>
+                                @php
+                                    $guestBreakdown = array_filter([
+                                        $booking->pwd_count ? $booking->pwd_count.' PWD' : null,
+                                        $booking->children_count ? $booking->children_count.' child'.($booking->children_count === 1 ? '' : 'ren') : null,
+                                        $booking->senior_count ? $booking->senior_count.' senior'.($booking->senior_count === 1 ? '' : 's') : null,
+                                    ]);
+                                @endphp
+                                @if ($guestBreakdown)
+                                    <tr>
+                                        <td style="padding:10px 0; border-bottom:1px solid #E4E7EB; color:#4E6C8A;">Guest breakdown</td>
+                                        <td style="padding:10px 0; border-bottom:1px solid #E4E7EB;">{{ implode(' &middot; ', $guestBreakdown) }}</td>
+                                    </tr>
+                                @endif
                                 <tr>
                                     <td style="padding:10px 0; border-bottom:1px solid #E4E7EB; color:#4E6C8A;">Facilitator</td>
                                     <td style="padding:10px 0; border-bottom:1px solid #E4E7EB;">
@@ -100,6 +113,22 @@
                                         @endif
                                     </td>
                                 </tr>
+                                @if ($booking->foodOptions->isNotEmpty())
+                                    <tr>
+                                        <td style="padding:10px 0; border-bottom:1px solid #E4E7EB; color:#4E6C8A; vertical-align:top;">Meal choices</td>
+                                        <td style="padding:10px 0; border-bottom:1px solid #E4E7EB;">
+                                            @foreach ($booking->foodOptions as $option)
+                                                <div>{{ $option->name }}</div>
+                                            @endforeach
+                                        </td>
+                                    </tr>
+                                @endif
+                                @if ($booking->allergies)
+                                    <tr>
+                                        <td style="padding:10px 0; border-bottom:1px solid #E4E7EB; color:#4E6C8A; vertical-align:top;">Food allergies</td>
+                                        <td style="padding:10px 0; border-bottom:1px solid #E4E7EB;">{{ $booking->allergies }}</td>
+                                    </tr>
+                                @endif
                                 <tr>
                                     <td style="padding:10px 0; border-bottom:1px solid #E4E7EB; color:#4E6C8A;">Payment method</td>
                                     <td style="padding:10px 0; border-bottom:1px solid #E4E7EB;">{{ $booking->paymentMethod->name ?? 'Not selected' }}</td>

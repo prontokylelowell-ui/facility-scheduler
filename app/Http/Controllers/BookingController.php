@@ -19,7 +19,7 @@ class BookingController extends Controller
     {
         $query = Booking::with([
             'user', 'facility.facilityType', 'statusLogs',
-            'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+            'facilitator', 'foodPackage', 'paymentMethod', 'activities', 'foodOptions',
         ]);
 
         if (! Auth::user()->isAdmin()) {
@@ -59,12 +59,29 @@ class BookingController extends Controller
             'end_time' => 'required|date|after:start_time',
             'purpose' => 'required|string|max:255',
             'guest_count' => 'required|integer|min:1',
+            'pwd_count' => 'nullable|integer|min:0',
+            'children_count' => 'nullable|integer|min:0',
+            'senior_count' => 'nullable|integer|min:0',
+            'allergies' => 'nullable|string|max:1000',
             'facilitator_id' => 'nullable|integer|exists:facilitators,id',
             'food_package_id' => 'nullable|integer|exists:food_packages,id',
             'payment_method_id' => 'nullable|integer|exists:payment_methods,id',
             'activities' => 'nullable|array',
             'activities.*' => 'integer|exists:activities,id',
+            'food_options' => 'nullable|array',
+            'food_options.*' => 'integer|exists:food_options,id',
         ]);
+
+        $breakdown = ($validated['pwd_count'] ?? 0)
+            + ($validated['children_count'] ?? 0)
+            + ($validated['senior_count'] ?? 0);
+
+        if ($breakdown > $validated['guest_count']) {
+            return response()->json([
+                'message' => 'The guest breakdown cannot be more than the total number of guests.',
+                'errors' => ['guest_count' => ['Guest breakdown exceeds the total guest count.']],
+            ], 422);
+        }
 
         $facility = Facility::findOrFail($validated['facility_id']);
 
@@ -95,6 +112,10 @@ class BookingController extends Controller
                 'end_time' => $validated['end_time'],
                 'purpose' => $validated['purpose'],
                 'guest_count' => $validated['guest_count'],
+                'pwd_count' => $validated['pwd_count'] ?? 0,
+                'children_count' => $validated['children_count'] ?? 0,
+                'senior_count' => $validated['senior_count'] ?? 0,
+                'allergies' => $validated['allergies'] ?? null,
                 'facilitator_id' => $validated['facilitator_id'] ?? null,
                 'food_package_id' => $validated['food_package_id'] ?? null,
                 'payment_method_id' => $validated['payment_method_id'] ?? null,
@@ -105,13 +126,17 @@ class BookingController extends Controller
                 $booking->activities()->sync($validated['activities']);
             }
 
+            if (! empty($validated['food_options'])) {
+                $booking->foodOptions()->sync($validated['food_options']);
+            }
+
             return $booking;
         });
 
         return response()->json([
             'message' => 'Booking created successfully. Status: pending.',
             'data' => $booking->load([
-                'facility.facilityType', 'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+                'facility.facilityType', 'facilitator', 'foodPackage', 'paymentMethod', 'activities', 'foodOptions',
             ]),
         ], 201);
     }
@@ -125,7 +150,7 @@ class BookingController extends Controller
         return response()->json([
             'data' => $booking->load([
                 'user', 'facility.facilityType', 'facility.foodOptions', 'statusLogs.changedBy',
-                'facilitator', 'foodPackage', 'paymentMethod', 'activities',
+                'facilitator', 'foodPackage', 'paymentMethod', 'activities', 'foodOptions',
             ]),
         ]);
     }
